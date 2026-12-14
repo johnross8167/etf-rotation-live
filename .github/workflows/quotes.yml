@@ -1,0 +1,88 @@
+name: 更新行情并发布网页
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # 17:37 and 21:37 Shanghai time, plus a next-morning check at 08:37.
+    - cron: '37 0,9,13 * * *'
+  workflow_dispatch:
+    inputs:
+      indices_only:
+        description: 仅采集两个指数，保留已有 ETF 数据
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-dashboard
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: 采集收盘行情
+        if: github.event_name != 'push'
+        env:
+          INDICES_ONLY: ${{ inputs.indices_only }}
+        run: |
+          if [ "$INDICES_ONLY" = "true" ]; then
+            python3 scripts/update_quotes.py --indices-only
+          else
+            python3 scripts/update_quotes.py --auto
+          fi
+      - name: 检查行情和回测，准备静态页面
+        run: |
+          node --check app.js
+          node --check sync.js
+          node --check charts.js
+          node <<'JS'
+          global.window = {};
+          require('./data/quotes.js');
+          const { rows } = window.ROTATION_DATA;
+          const engine = require('./engine.js');
+          for (const basis of ['index','etf']) {
+            const {series, stats} = engine.backtest(rows, {basis});
+            const min = basis === 'index' ? 3386 : 1914;
+            if (series.length < min || !Number.isFinite(stats.cagr)) throw Error(basis + ' data missing');
+            console.log(basis, series.length, series.at(-1).date);
+          }
+          JS
+          mkdir -p _site/data
+          cp index.html styles.css logo.svg engine.js charts.js sync.js app.js _site/
+          cp data/quotes.js _site/data/
+      - name: 保存通过校验的收盘数据
+        if: github.event_name != 'push'
+        run: |
+          if git diff --quiet -- data/quotes.js; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/quotes.js
+          git commit -m '更新收盘行情'
+          git push
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: 发布看板
+        id: publish
+        uses: actions/deploy-pages@v4

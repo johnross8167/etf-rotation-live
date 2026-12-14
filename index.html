@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src https://johnross8167.github.io https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+  <title>轮动罗盘 · 创业板指 × 红利低波</title>
+  <link rel="icon" href="./logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./data/quotes.js"></script>
+  <script defer src="./engine.js"></script>
+  <script defer src="./charts.js"></script>
+  <script defer src="./sync.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#overview"><img src="./logo.svg" alt="" width="34" height="34">轮动罗盘</a>
+    <nav aria-label="主导航">
+      <a href="#overview" class="active">信号看板</a>
+      <a href="#history">历史回测</a>
+      <a href="#guide">策略解读</a>
+    </nav>
+    <div class="tools">
+      <button type="button" data-open="data" class="plain"><i data-icon="database"></i>数据管理</button>
+      <span class="divider"></span>
+      <button type="button" id="theme" class="plain icon" aria-label="切换深色模式" title="切换深色模式"><i data-icon="moon"></i></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <noscript>请启用 JavaScript，才能在本机计算信号和回测。</noscript>
+  <div role="alert" id="fatal" hidden></div>
+  <section id="overview">
+    <div class="heading">
+      <h1>创业板指 <span>×</span> 红利低波</h1>
+      <div class="tools">
+        <span class="asof"><b></b><span id="sourceLabel">收盘数据</span><time id="asof"></time></span>
+        <button id="refreshQuotes" type="button" class="secondary">↻ 刷新行情</button>
+        <button data-open="settings" class="primary"><i data-icon="sliders"></i>策略参数</button>
+      </div>
+    </div>
+    <p id="refreshStatus" class="refreshStatus" role="status" hidden></p>
+    <div class="markets" id="quotes"></div>
+    <div class="panels">
+      <article class="card trend">
+        <div class="cardbar">
+          <h2>比值走势</h2>
+          <div class="seg" id="period" aria-label="比值展示区间">
+            <button data-years="1">近1年</button><button data-years="3" class="active">近3年</button><button data-years="5">近5年</button><button data-years="0">全部</button>
+          </div>
+        </div>
+        <div class="legend" id="ratioLegend"></div>
+        <div id="ratioChart" class="chart" role="group" aria-label="两指数收盘比值及上下阈值历史走势"></div>
+      </article>
+      <article class="card compass">
+        <div class="cardbar"><h2>轮动信号</h2><span id="presetBadge" class="badge"></span></div>
+        <div id="gauge"></div>
+        <div id="signal" aria-live="polite"></div>
+        <div class="holding">
+          <div><span>模拟持仓</span><strong id="position"></strong></div>
+          <div><span id="distanceLabel"></span><strong id="distance"></strong></div>
+        </div>
+        <button type="button" data-open="calculator" class="soft wide"><i data-icon="calculator"></i>模拟指数点位<i data-icon="arrow"></i></button>
+      </article>
+    </div>
+  </section>
+  <section id="history">
+    <div class="heading">
+      <h2>历史回测</h2>
+      <div class="tools">
+        <div class="seg" id="basis" aria-label="回测收益口径">
+          <button data-basis="index" class="active">价格指数</button><button data-basis="etf">ETF 复权</button>
+        </div>
+        <button class="secondary" data-open="dates"><i data-icon="calendar"></i><span id="range"></span><i data-icon="down"></i></button>
+      </div>
+    </div>
+    <div class="card backtest">
+      <div id="metrics" class="metrics"></div>
+      <div class="legend navLegend">
+        <span>轮动策略</span><span class="orange">创业板</span><span class="teal">红利低波</span>
+        <button class="plain" id="export"><i data-icon="download"></i>导出回测</button>
+      </div>
+      <div id="navChart" class="chart" role="group" aria-label="轮动策略对比持有创业板和红利低波的累计净值"></div>
+      <p class="note" id="assumptions"></p>
+    </div>
+    <div class="card lower">
+      <div id="tableTabs" class="tabs"><button class="active" data-table="performance">收益对比</button><button data-table="events">切换记录</button><button data-table="presets">参数对比</button></div>
+      <div class="scroll"><table id="results"></table></div>
+      <p class="note" id="tableNote"></p>
+    </div>
+  </section>
+  <section id="guide">
+    <div class="heading"><h2>策略解读</h2></div>
+    <article class="card reading">
+      <details open><summary>两个阈值如何决定持仓？</summary>
+        <p>用同日创业板指（399006）收盘点位除以中证红利低波动指数（H30269）收盘点位。比值衡量两者的相对强弱，不能单独说明哪个指数被低估。ETF 价格和全收益指数的基点不同，不能直接套用这组阈值。</p>
+        <div class="rules" id="rules"></div>
+        <p>相同比值可以对应不同持仓。进入中间区间后，已启动的切换会继续，未启动则沿用上次持仓。起始空仓时只等待首次下破。看板从完整指数样本起点推演，回测则从所选区间重新初始化。</p>
+      </details>
+      <details><summary>分批切换如何执行？</summary>
+        <p>收盘确认信号，下一个可用交易日收盘才成交第一笔。把转出资产的原有份额等分，每天卖出一份，再用扣费后的资金买入目标资产。途中持有两只 ETF 属正常情况。反向信号出现后取消剩余计划，下一交易日起按现有份额和现金重新分批。选择 1 日即下一交易日一次完成。</p>
+        <p>模拟按连续份额计算，买卖各收一次单边费，现金不计息。初始资产已持有，基准买入并持有，三者初始净值均为 1。未模拟整手约束、最低佣金、冲击成本和折溢价。年化按自然日和 365.25 天折算，短区间年化尤其不稳定。最大回撤按每日收盘净值较此前最高点的最大跌幅计算。</p>
+      </details>
+      <details><summary>原文的年化收益能复现吗？</summary>
+        <p>原文列举了 20%、22% 和 24% 的历史年化收益。相关<a href="https://etf-rotation-report-49716.app.workbuddy.host/?sharecode=2E2G3VX5N5" target="_blank" rel="noreferrer">分享报告</a>从 2014 年开始，列出的参数与贴文并不完全一致。可在「参数对比」里固定同一段行情、费率与起始持仓复算三组结果。</p>
+        <p>指数回测不含现金分红。H30269 于 2013 年 12 月 19 日发布，更早的数据为事后回溯。512890 于 2019 年 1 月 18 日上市，ETF 复权回测仅使用两只基金都有报价的交易日。两个口径覆盖时间不同，比较时需统一起止日期。</p>
+        <p>阈值由历史数据挑选，独立切换次数很少。调大阈值间距可能错过反弹，延长切换期可能错过价格变化，均不能保证降低回撤。红利低波指数还在 2026 年 12 月 14 日<a href="https://www.sse.com.cn/disclosure/fund/announcement/c/new/2026-12-09/512890_20261209_E9NL.pdf" target="_blank" rel="noreferrer">调整了选样方法和权重上限</a>。这些变化可能影响历史阈值的适用性。</p>
+        <p>事后选定低点和高点再比较科创板收益会引入前视偏差，本工具不据此替换标的，也不推断市场底部。</p>
+      </details>
+      <details><summary>资料与数据来源</summary>
+        <p>策略来自知乎用户「100U勇闯币圈」的<a href="https://www.zhihu.com/question/2081881540708004036/answer/2111515122149729796" target="_blank" rel="noreferrer">原回答</a>。本工具独立实现，使用贴文中的严格不等式和三组参数。点位、收益及交易记录均由本地数据计算。</p>
+        <p>内置收盘数据来自国证指数、中证指数和腾讯财经。可核对<a href="https://www.cnindex.com.cn/docs/gz_399006.pdf" target="_blank" rel="noreferrer">创业板指编制方案</a>、<a href="https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/H30269factsheet.pdf" target="_blank" rel="noreferrer">红利低波指数资料</a>、<a href="https://static.efunds.com.cn/html/fund/159915_fundinfo.htm" target="_blank" rel="noreferrer">易方达 159915</a> 和<a href="https://www.sse.com.cn/disclosure/fund/announcement/c/new/2026-03-18/512890_20260318_FNWM.pdf" target="_blank" rel="noreferrer">华泰柏瑞 512890</a>。</p>
+      </details>
+    </article>
+  </section>
+  <footer>仅供策略研究，不提供投资建议或自动交易。历史表现不代表未来收益。</footer>
+</main>
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <form id="settingsForm">
+    <h2 id="settingsTitle">策略参数</h2>
+    <div class="seg wide" id="presets"><button type="button" data-id="0">标准</button><button type="button" data-id="1">进取</button><button type="button" data-id="2">激进</button></div>
+    <div class="pair">
+      <label>下阈值 · 转向创业板<input name="low" type="number" step="any" min="0.0001" required></label>
+      <label>上阈值 · 转向红利低波<input name="high" type="number" step="any" min="0.0001" required></label>
+    </div>
+    <div class="pair">
+      <label>分批天数（交易日）<input name="days" type="number" min="1" max="9999" required></label>
+      <label>单边费率（万分之）<input name="feeBps" type="number" step="any" min="0" max="9999" required></label>
+    </div>
+    <label>起始持仓<select name="initial"><option value="div">红利低波 ETF · 512890</option><option value="cyb">创业板 ETF · 159915</option><option value="cash">空仓 · 等待首次下破</option></select></label>
+    <p class="note">分批天数设为 1 时，信号确认后的下一个交易日一次切换。参数仅保存在这台设备。</p>
+    <div class="actions"><button type="button" class="plain" id="reset">恢复默认</button><button class="primary">应用参数</button></div>
+  </form>
+</dialog>
+<dialog id="calculator" aria-labelledby="calcTitle">
+  <h2 id="calcTitle">模拟指数点位</h2>
+  <p>输入同一时点的指数点位，查看对应的信号区间。模拟不会改动历史行情和回测。</p>
+  <div class="pair">
+    <label>创业板指 · 399006<input id="whatCyb" type="number" min="0" step="any"></label>
+    <label>红利低波 · H30269<input id="whatDiv" type="number" min="0" step="any"></label>
+  </div>
+  <div id="whatResult" aria-live="polite"></div>
+  <div class="actions"><button type="button" class="plain" id="example">代入原文示例</button><button type="button" class="secondary" id="latest">恢复收盘点位</button></div>
+</dialog>
+<dialog id="dates" aria-labelledby="dateTitle">
+  <form id="datesForm">
+    <h2 id="dateTitle">回测区间</h2>
+    <div class="pair">
+      <label>开始日期<input type="date" required name="start"></label>
+      <label>结束日期<input type="date" required name="end"></label>
+    </div>
+    <p class="note" id="available"></p>
+    <div class="actions"><button type="button" class="plain" id="fullRange">全部日期</button><button class="primary">更新回测</button></div>
+  </form>
+</dialog>
+<dialog id="data" aria-labelledby="dataTitle">
+  <h2 id="dataTitle">数据管理</h2>
+  <div class="infobox" id="source"></div>
+  <p>网页刷新会同步最新发布的收盘行情。维护者可在 <a href="https://github.com/johnross8167/etf-rotation-live/actions/workflows/quotes.yml" target="_blank" rel="noreferrer">GitHub Actions</a> 手动发起采集。</p>
+  <p id="refreshInfo">在项目目录运行 <code>python scripts/update_quotes.py</code> 后刷新页面。若 ETF 接口暂不可用，可追加 <code>--indices-only</code> 仅更新两个指数，保留已有 ETF 报价。</p>
+  <label for="csv">导入 CSV 文件</label>
+  <input type="file" id="csv" accept=".csv,text/csv">
+  <p class="note">UTF-8 编码，日期为 YYYY-MM-DD。按日期、两个价格指数、两只 ETF 复权收盘价的顺序排列。可省略最后两列。文件仅在当前页面内处理，刷新后还原。</p>
+  <div class="actions"><button type="button" id="restore" class="plain">恢复内置行情</button><button type="button" id="sample" class="secondary"><i data-icon="download"></i>下载行情 CSV</button></div>
+</dialog>
+</body>
+</html>
